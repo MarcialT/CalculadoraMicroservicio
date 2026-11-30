@@ -10,7 +10,7 @@ Calculadora con dos microservicios gRPC en Node.js y TypeScript. El servicio **C
      ▼
 ┌───────────────┐    wrapper     ┌──────────────────────┐   wrapper    ┌──────────────────────┐   SQL    ┌────────────┐
 │  Web (Express)│ ─────────────► │ Servicio Calculadora │ ───────────► │  Servicio Historial  │ ───────► │ PostgreSQL │
-│  :3000        │     gRPC       │  gRPC :50051         │     gRPC     │  gRPC :50052         │          │ (Docker)   │
+│  :3001        │     gRPC       │  gRPC :50051         │     gRPC     │  gRPC :50052         │          │ (Docker)   │
 └───────┬───────┘                └──────────────────────┘              └──────────────────────┘          └────────────┘
         │  wrapper (gRPC)                                                        ▲
         └────────────────────────────────────────────────────────────────────────┘
@@ -30,6 +30,7 @@ Nota de seguridad: la contraseña por defecto de Postgres (`calculadora`) es sol
 | Requisito | Cómo se cumple | Archivo |
 |---|---|---|
 | Dos servicios RPC | Calculadora (`:50051`) e Historial (`:50052`), ambos gRPC | `servicios/calculadora/servidor.ts`, `servicios/historial/servidor.ts` |
+| Objetos de negocio | `Calculo` y `RegistroOperacion` encapsulan reglas; los handlers solo orquestan | `servicios/*/dominio/` |
 | Datos de ida y vuelta | Cada RPC recibe operandos y devuelve `Resultado` con `id`, `resultado` y `fecha`; los errores viajan como códigos gRPC (`INVALID_ARGUMENT`, `NOT_FOUND`, `UNAVAILABLE`) | `proto/*.proto`, `wrapper/errores.ts` |
 | Acceso a BD en el servidor | Solo el servicio Historial toca PostgreSQL (consultas parametrizadas con `pg`); ningún cliente accede a la BD | `servicios/historial/repositorio.ts`, `db/init.sql` |
 | Wrapper reutilizado por la web Y por el servicio Calculadora | La web usa `CalculadoraClient` e `HistorialClient`; el servicio Calculadora usa `HistorialClient` para persistir | `wrapper/`, `web/servidor.ts`, `servicios/calculadora/servidor.ts` |
@@ -41,14 +42,20 @@ Node.js 24, TypeScript, gRPC (`@grpc/grpc-js`, `@grpc/proto-loader`), Express 5,
 ## Estructura
 
 ```
-proto/                 contratos .proto (calculadora, historial)
-servicios/calculadora/ servicio gRPC de operaciones (+ pruebas)
-servicios/historial/   servicio gRPC de persistencia (+ repositorio y pruebas)
-wrapper/               librería cliente: CalculadoraClient, HistorialClient, CalculadoraError
-web/                   servidor Express y front estático (public/)
-db/init.sql            creación de la tabla operaciones
-scripts/e2e.ts         prueba de punta a punta
-docker-compose.yml     contenedor de PostgreSQL
+proto/                          contratos .proto (calculadora, historial)
+servicios/calculadora/
+  dominio/calculo.ts            objeto de negocio Calculo
+  operaciones.ts                math pura
+  servidor.ts                   gRPC
+servicios/historial/
+  dominio/registro.ts           objeto de negocio RegistroOperacion
+  repositorio.ts                PostgreSQL
+  servidor.ts                   gRPC
+wrapper/                        CalculadoraClient, HistorialClient, DTOs
+web/                            Express + public/
+db/init.sql                     tabla operaciones
+scripts/e2e.ts                  punta a punta
+docker-compose.yml              PostgreSQL
 ```
 
 ## Requisitos previos
@@ -65,7 +72,7 @@ npm run db:up            # levanta PostgreSQL y crea la tabla
 npm start                # historial + calculadora + web
 ```
 
-Abre http://localhost:3000. Los servicios también se pueden levantar por separado con `npm run historial`, `npm run calculadora` y `npm run web`. `npm run db:down` detiene la base de datos.
+Abre http://localhost:3001. Los servicios también se pueden levantar por separado con `npm run historial`, `npm run calculadora` y `npm run web`. `npm run db:down` detiene la base de datos.
 
 ## Pruebas
 

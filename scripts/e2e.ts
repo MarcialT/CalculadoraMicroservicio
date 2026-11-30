@@ -4,7 +4,7 @@ import { crearPool } from '../servicios/historial/repositorio.js';
 import type { Resultado } from '../wrapper/index.js';
 
 // Prueba de punta a punta contra los servicios REALES (deben estar corriendo: npm start).
-const urlWeb = `http://localhost:${process.env.WEB_PORT ?? 3000}`;
+const urlWeb = `http://localhost:${process.env.WEB_PORT ?? 3001}`;
 
 const calculadora = new CalculadoraClient();
 const historial = new HistorialClient();

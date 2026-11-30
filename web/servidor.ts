@@ -123,11 +123,20 @@ export function crearApp(calculadora: CalculadoraClient, historial: HistorialCli
 
 // Solo arranca cuando se ejecuta como script principal.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const puerto = Number(process.env.WEB_PORT ?? 3000);
+  const puerto = Number(process.env.WEB_PORT ?? 3001);
   const calculadora = new CalculadoraClient();
   const historial = new HistorialClient();
   const servidor: Server = crearApp(calculadora, historial).listen(puerto, () => {
     console.log(`Web lista en http://localhost:${puerto}`);
+  });
+
+  servidor.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`El puerto ${puerto} está ocupado. Cambia WEB_PORT en .env`);
+    } else {
+      console.error(`No se pudo iniciar la web: ${err.message}`);
+    }
+    process.exit(1);
   });
 
   let cerrando = false;
