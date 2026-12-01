@@ -5,7 +5,7 @@ import { llamarUnario } from './llamarUnario.js';
 import { ID_MAXIMO } from './tipos.js';
 import type { NuevoRegistro, OpcionesCliente, Registro } from './tipos.js';
 
-/** Rechaza antes de enviar si el valor no es un entero entre 1 y ID_MAXIMO (int32 en el proto). */
+/** Valida ids/límites antes de enviar (int32 positivo del contrato proto). */
 function validarRango(valor: number, nombre: string): void {
   if (!Number.isInteger(valor) || valor < 1 || valor > ID_MAXIMO) {
     throw aCalculadoraError({
@@ -15,7 +15,10 @@ function validarRango(valor: number, nombre: string): void {
   }
 }
 
-/** Cliente del servicio Historial (gRPC). */
+/**
+ * Cliente gRPC del microservicio Historial.
+ * Abre el canal hacia HIST_HOST:HIST_PORT (por defecto localhost:50052).
+ */
 export class HistorialClient {
   private cliente: grpc.Client;
   private deadlineMs: number;
@@ -28,7 +31,7 @@ export class HistorialClient {
     this.cliente = new Servicio(`${host}:${port}`, grpc.credentials.createInsecure());
   }
 
-  /** Llama a un método unario del cliente con deadline y errores traducidos. */
+  /** RPC unario con deadline; los fallos salen como CalculadoraError. */
   private llamar<Req, Res>(metodo: string, request: Req): Promise<Res> {
     return llamarUnario<Req, Res>(this.cliente, metodo, request, this.deadlineMs);
   }

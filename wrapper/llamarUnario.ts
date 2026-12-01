@@ -1,14 +1,17 @@
 import * as grpc from '@grpc/grpc-js';
 import { aCalculadoraError } from './errores.js';
 
-/** Forma de un método unario de un cliente gRPC generado dinámicamente. */
+/** Firma de un RPC unario en el cliente generado dinámicamente. */
 export type MetodoGrpc<Req, Res> = (
   request: Req,
   opciones: grpc.CallOptions,
   callback: (err: grpc.ServiceError | null, respuesta?: Res) => void,
 ) => grpc.ClientUnaryCall;
 
-/** Llama a un método unario con deadline y errores traducidos a CalculadoraError. */
+/**
+ * Ejecuta un RPC unario con deadline absoluto.
+ * Si gRPC falla, rechaza con CalculadoraError en lugar del error crudo.
+ */
 export function llamarUnario<Req, Res>(
   cliente: grpc.Client,
   metodo: string,

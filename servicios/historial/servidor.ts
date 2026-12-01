@@ -1,39 +1,26 @@
+/**
+ * Microservicio Historial (gRPC).
+ * Único proceso que escribe/lee PostgreSQL. Valida con RegistroOperacion y persiste vía repositorio.
+ */
 import 'dotenv/config';
 import { pathToFileURL } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import type pg from 'pg';
 import { cargarPaquete, obtenerServicio } from '../../wrapper/cargarProto.js';
-import { OPERACIONES_VALIDAS } from '../../wrapper/tipos.js';
 import type { NuevoRegistro } from '../../wrapper/tipos.js';
+import { ErrorValidacionRegistro, RegistroOperacion } from './dominio/index.js';
 import { RepositorioOperaciones, crearPool } from './repositorio.js';
 
-/** Error de validación que se traduce a INVALID_ARGUMENT. */
-class ErrorValidacion extends Error {}
-
-/** Marca de "no existe" que se traduce a NOT_FOUND. */
+/** Señal interna para responder NOT_FOUND. */
 interface NoEncontrado {
   noEncontrado: string;
-}
-
-function validarNuevo(n: NuevoRegistro): void {
-  if (!n.operacion || n.operacion.trim() === '') throw new ErrorValidacion('La operación es obligatoria');
-  if (!(OPERACIONES_VALIDAS as readonly string[]).includes(n.operacion)) {
-    throw new ErrorValidacion(`Operación inválida. Usa: ${OPERACIONES_VALIDAS.join(', ')}`);
-  }
-  if (!Number.isFinite(n.a) || !Number.isFinite(n.b) || !Number.isFinite(n.resultado)) {
-    throw new ErrorValidacion('Los números deben ser finitos');
-  }
-}
-
-function validarId(id: number): void {
-  if (!Number.isInteger(id) || id <= 0) throw new ErrorValidacion('El id debe ser mayor que 0');
 }
 
 function errorGrpc(code: grpc.status, mensaje: string): grpc.ServiceError {
   return { code, details: mensaje, name: 'Error', message: mensaje, metadata: new grpc.Metadata() };
 }
 
-/** Envuelve un handler unario: loguea y traduce errores (los de BD se ocultan al cliente). */
+/** Adapta la lógica a un handler unario: logs y códigos gRPC; los fallos de BD no se detallan al cliente. */
 function manejar<Req, Res>(
   metodo: string,
   logica: (req: Req) => Promise<{ res: Res; log: string } | NoEncontrado>,
@@ -50,7 +37,7 @@ function manejar<Req, Res>(
         callback(null, salida.res);
       },
       (err: unknown) => {
-        if (err instanceof ErrorValidacion) {
+        if (err instanceof ErrorValidacionRegistro) {
           console.log(`[historial] ${metodo} → INVALID_ARGUMENT (${err.message})`);
           callback(errorGrpc(grpc.status.INVALID_ARGUMENT, err.message));
           return;
@@ -62,7 +49,7 @@ function manejar<Req, Res>(
   };
 }
 
-/** Crea y arranca el servidor gRPC del historial. Devuelve el server y el puerto real. */
+/** Arranca el servidor gRPC del historial y devuelve el puerto real. */
 export async function iniciarServidorHistorial(
   puerto: number,
   pool: pg.Pool = crearPool(),
@@ -73,8 +60,8 @@ export async function iniciarServidorHistorial(
 
   const handlers: grpc.UntypedServiceImplementation = {
     guardar: manejar<NuevoRegistro, unknown>('Guardar', async (req) => {
-      validarNuevo(req);
-      const r = await repo.guardar(req);
+      const pendiente = RegistroOperacion.desdeNuevo(req);
+      const r = await repo.guardar(pendiente.aNuevoRegistro());
       return { res: r, log: `${req.operacion} → id ${r.id}` };
     }),
     listar: manejar<{ limite: number }, unknown>('Listar', async (req) => {
@@ -82,13 +69,13 @@ export async function iniciarServidorHistorial(
       return { res: { registros }, log: `→ ${registros.length} registros` };
     }),
     obtener: manejar<{ id: number }, unknown>('Obtener', async (req) => {
-      validarId(req.id);
+      RegistroOperacion.validarId(req.id);
       const r = await repo.obtener(req.id);
       if (!r) return { noEncontrado: `No existe el registro ${req.id}` };
-      return { res: r, log: `id ${r.id}` };
+      return { res: RegistroOperacion.desdePersistido(r).aRegistro(), log: `id ${r.id}` };
     }),
     eliminar: manejar<{ id: number }, unknown>('Eliminar', async (req) => {
-      validarId(req.id);
+      RegistroOperacion.validarId(req.id);
       const eliminado = await repo.eliminar(req.id);
       return { res: { eliminado }, log: `id ${req.id} → ${eliminado}` };
     }),
@@ -110,7 +97,7 @@ export async function iniciarServidorHistorial(
   return { server, puerto: puertoReal, pool };
 }
 
-// Arranca solo cuando se ejecuta como script principal
+// Arranque solo si este archivo es el proceso principal.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const puerto = Number(process.env.HIST_PORT ?? 50052);
   const { server, puerto: real, pool } = await iniciarServidorHistorial(puerto);

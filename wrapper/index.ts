@@ -1,3 +1,8 @@
+/**
+ * Cliente gRPC reutilizable hacia los microservicios Calculadora e Historial.
+ * Carga los .proto, aplica deadlines y traduce errores a CalculadoraError.
+ * Lo usan el API Gateway (web) y el propio servicio Calculadora.
+ */
 export { CalculadoraClient } from './calculadoraClient.js';
 export { HistorialClient } from './historialClient.js';
 export { CalculadoraError, aCalculadoraError } from './errores.js';

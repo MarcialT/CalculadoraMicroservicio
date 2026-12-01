@@ -1,3 +1,8 @@
+/**
+ * Microservicio Calculadora (gRPC).
+ * Calcula con el objeto de negocio Calculo y persiste vía HistorialClient (wrapper).
+ * Si Historial no responde, no se devuelve el resultado.
+ */
 import 'dotenv/config';
 import { pathToFileURL } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
@@ -10,49 +15,35 @@ import {
   type Operacion,
   type Resultado,
 } from '../../wrapper/index.js';
-import { ErrorOperacion, ejecutar } from './operaciones.js';
+import { Calculo } from './dominio/index.js';
+import { ErrorOperacion } from './operaciones.js';
 
-/** Nombre legible de cada operación para los logs (Sumar, Restar...). */
 const nombreLog = (operacion: Operacion): string => operacion[0].toUpperCase() + operacion.slice(1);
 
-/** Mensaje cuando el servicio Historial no responde. */
 const MENSAJE_HISTORIAL_CAIDO = 'El servicio de historial no está disponible';
 
-/** Request entrante: `b` solo existe en operaciones binarias. */
+/** Request gRPC: `b` solo aplica en operaciones binarias. */
 type Peticion = { a: number; b?: number };
 
-/**
- * Crea el handler gRPC de una operación. Flujo de ida y vuelta:
- *   1. Calcula el resultado con operaciones.ts (lógica pura).
- *   2. Llama al servicio Historial a través del wrapper (HistorialClient.guardar).
- *   3. Responde con el Resultado que incluye el id y la fecha asignados por Historial.
- * Si Historial no responde, NO se devuelve el resultado: nada se responde sin persistir.
- */
+/** Handler de una operación: dominio → guardar en Historial → responder con id/fecha. */
 function crearHandler(
   operacion: Operacion,
   historial: HistorialClient,
 ): grpc.handleUnaryCall<Peticion, Resultado> {
-  const unaria = operacion === 'raizCuadrada';
   return async (llamada, callback) => {
+    const unaria = operacion === 'raizCuadrada';
     const a = llamada.request.a;
-    const b = unaria ? 0 : (llamada.request.b ?? 0);
-    const texto = unaria ? `${a}` : `${a}, ${b}`;
+    const b = unaria ? undefined : (llamada.request.b ?? 0);
+    let texto = unaria ? `${a}` : `${a}, ${b}`;
     try {
-      // 1. Cálculo
-      const resultado = ejecutar(operacion, a, unaria ? undefined : b);
-      // 2. Persistencia en Historial (vía wrapper)
-      const registro = await historial.guardar({ operacion, a, b, tieneB: !unaria, resultado });
-      console.log(`[calculadora] ${nombreLog(operacion)}(${texto}) = ${resultado} → historial id ${registro.id}`);
-      // 3. Respuesta con el id y la fecha de Historial
-      callback(null, {
-        id: registro.id,
-        operacion,
-        a,
-        b,
-        tieneB: !unaria,
-        resultado,
-        fecha: registro.fecha,
-      });
+      const calculo = new Calculo(operacion, a, b);
+      texto = calculo.textoOperandos();
+      calculo.resolver();
+      const registro = await historial.guardar(calculo.aNuevoRegistro());
+      console.log(
+        `[calculadora] ${nombreLog(operacion)}(${texto}) = ${calculo.resultado} → historial id ${registro.id}`,
+      );
+      callback(null, calculo.aResultado(registro.id, registro.fecha));
     } catch (err) {
       if (err instanceof ErrorOperacion) {
         console.log(`[calculadora] ${nombreLog(operacion)}(${texto}) rechazada: ${err.message}`);
@@ -71,7 +62,7 @@ function crearHandler(
   };
 }
 
-/** Levanta el servidor Calculadora. Con puerto 0 el sistema elige uno libre. */
+/** Arranca el servidor gRPC. Puerto 0 = elige uno libre (útil en tests). */
 export async function iniciarServidorCalculadora(
   puerto: number,
   historial: HistorialClient = new HistorialClient(),
@@ -92,14 +83,13 @@ export async function iniciarServidorCalculadora(
   return { server, puerto: puertoReal };
 }
 
-// Solo arranca cuando se ejecuta como script principal
+// Arranque solo si este archivo es el proceso principal.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const puerto = Number(process.env.CALC_PORT ?? 50051);
   const historial = new HistorialClient();
   const { server, puerto: puertoReal } = await iniciarServidorCalculadora(puerto, historial);
   console.log(`[calculadora] escuchando en ${process.env.BIND_HOST ?? '127.0.0.1'}:${puertoReal}`);
 
-  // Cierre ordenado (una segunda señal no repite el cierre)
   let cerrando = false;
   const cerrar = (): void => {
     if (cerrando) return;

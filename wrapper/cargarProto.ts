@@ -3,16 +3,16 @@ import { fileURLToPath } from 'node:url';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 
-// Carpeta proto/ en la raíz del proyecto (wrapper/ está un nivel abajo)
+/** Contratos compartidos: proto/ en la raíz del repositorio. */
 const carpetaProto = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'proto');
 
-/** Constructor de un cliente gRPC generado dinámicamente. */
+/** Constructor de cliente gRPC generado al cargar el .proto. */
 export type ConstructorServicio = grpc.ServiceClientConstructor;
 
-/** Carga un archivo .proto de la carpeta proto/ (p. ej. 'calculadora.proto'). */
+/** Carga un .proto (p. ej. 'calculadora.proto') y lo deja usable por @grpc/grpc-js. */
 export function cargarPaquete(nombreArchivo: string): grpc.GrpcObject {
   const definicion = protoLoader.loadSync(path.join(carpetaProto, nombreArchivo), {
-    keepCase: false, // tiene_b llega como tieneB
+    keepCase: false, // snake_case del proto → camelCase en JS (tiene_b → tieneB)
     longs: Number,
     enums: String,
     defaults: true,
@@ -21,7 +21,7 @@ export function cargarPaquete(nombreArchivo: string): grpc.GrpcObject {
   return grpc.loadPackageDefinition(definicion);
 }
 
-/** Obtiene el constructor de un servicio: obtenerServicio(paquete, 'calculadora', 'Calculadora'). */
+/** Resuelve el constructor del servicio: paquete + nombre (p. ej. calculadora.Calculadora). */
 export function obtenerServicio(
   paquete: grpc.GrpcObject,
   nombrePaquete: string,

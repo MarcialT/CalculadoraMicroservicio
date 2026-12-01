@@ -1,10 +1,15 @@
+/**
+ * API Gateway HTTP (único borde público).
+ * Expone /api/* en JSON, sirve el frontend estático y habla con los
+ * microservicios solo a través del wrapper gRPC (CalculadoraClient / HistorialClient).
+ * El navegador no usa gRPC.
+ */
 import 'dotenv/config';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Server } from 'node:http';
 import express from 'express';
 import type { Express, NextFunction, Request, Response } from 'express';
-// Reutilización: la web NO habla gRPC directamente, usa el mismo wrapper que cualquier otro consumidor.
 import { CalculadoraClient, HistorialClient, CalculadoraError, ID_MAXIMO, OPERACIONES_VALIDAS } from '../wrapper/index.js';
 import type { Operacion } from '../wrapper/index.js';
 
@@ -12,7 +17,7 @@ const rutaPublica = path.join(path.dirname(fileURLToPath(import.meta.url)), 'pub
 
 const operaciones: readonly Operacion[] = OPERACIONES_VALIDAS;
 
-/** Traduce el código de CalculadoraError a un estado HTTP. */
+/** Mapea el código del wrapper a un estado HTTP. */
 function estadoHttp(codigo: string): number {
   switch (codigo) {
     case 'INVALID_ARGUMENT':
@@ -27,17 +32,17 @@ function estadoHttp(codigo: string): number {
   }
 }
 
-/** Error de validación de la entrada HTTP (se responde 400). */
+/** Entrada HTTP inválida → 400. */
 class ErrorValidacion extends Error {}
 
 function esNumeroFinito(valor: unknown): valor is number {
   return typeof valor === 'number' && Number.isFinite(valor);
 }
 
-/** Solo dígitos: rechaza formatos que Number acepta como `1e3`, `0x10`, ` 5` o `+5`. */
+/** Solo dígitos: evita formatos que Number acepta (`1e3`, `0x10`, espacios, `+5`). */
 const SOLO_DIGITOS = /^\d+$/;
 
-/** Valida el id de la ruta (entero positivo que cabe en int32). */
+/** Id de ruta: entero positivo dentro del rango int32 del proto. */
 function leerId(req: Request): number {
   const bruto = String(req.params.id);
   const id = SOLO_DIGITOS.test(bruto) ? Number(bruto) : NaN;
@@ -48,15 +53,15 @@ function leerId(req: Request): number {
 }
 
 /**
- * Crea la aplicación Express. Recibe los clientes ya construidos
- * para poder inyectar falsos en las pruebas.
+ * Construye la app Express.
+ * Los clientes gRPC se inyectan para poder sustituirlos en pruebas.
  */
 export function crearApp(calculadora: CalculadoraClient, historial: HistorialClient): Express {
   const app = express();
   app.use(express.json());
   app.use(express.static(rutaPublica));
 
-  // Express 5 propaga los rechazos de los handlers async al middleware de errores.
+  // Express 5 propaga rechazos de handlers async al middleware de errores.
   app.post('/api/calcular', async (req, res) => {
     const cuerpo = (req.body ?? {}) as { operacion?: unknown; a?: unknown; b?: unknown };
     const { operacion, a, b } = cuerpo;
@@ -104,7 +109,7 @@ export function crearApp(calculadora: CalculadoraClient, historial: HistorialCli
     res.status(404).json({ error: 'Ruta no encontrada', codigo: 'NOT_FOUND' });
   });
 
-  // Middleware de errores: nunca expone stack traces.
+  // No se exponen stack traces al cliente.
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof CalculadoraError) {
       res.status(estadoHttp(err.codigo)).json({ error: err.message, codigo: err.codigo });
@@ -121,20 +126,20 @@ export function crearApp(calculadora: CalculadoraClient, historial: HistorialCli
   return app;
 }
 
-// Solo arranca cuando se ejecuta como script principal.
+// Arranque solo si este archivo es el proceso principal.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const puerto = Number(process.env.WEB_PORT ?? 3001);
   const calculadora = new CalculadoraClient();
   const historial = new HistorialClient();
   const servidor: Server = crearApp(calculadora, historial).listen(puerto, () => {
-    console.log(`Web lista en http://localhost:${puerto}`);
+    console.log(`API Gateway en http://localhost:${puerto}`);
   });
 
   servidor.on('error', (err: NodeJS.ErrnoException) => {
     if (err.code === 'EADDRINUSE') {
       console.error(`El puerto ${puerto} está ocupado. Cambia WEB_PORT en .env`);
     } else {
-      console.error(`No se pudo iniciar la web: ${err.message}`);
+      console.error(`No se pudo iniciar el API Gateway: ${err.message}`);
     }
     process.exit(1);
   });
@@ -143,7 +148,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const cerrar = () => {
     if (cerrando) return;
     cerrando = true;
-    console.log('Cerrando servidor web...');
+    console.log('Cerrando API Gateway...');
     servidor.close(() => {
       calculadora.cerrar();
       historial.cerrar();

@@ -4,7 +4,10 @@ import { aCalculadoraError } from './errores.js';
 import { llamarUnario } from './llamarUnario.js';
 import type { Operacion, OpcionesCliente, Resultado } from './tipos.js';
 
-/** Cliente del servicio Calculadora (gRPC). */
+/**
+ * Cliente gRPC del microservicio Calculadora.
+ * Abre el canal hacia CALC_HOST:CALC_PORT (por defecto localhost:50051).
+ */
 export class CalculadoraClient {
   private cliente: grpc.Client;
   private deadlineMs: number;
@@ -17,7 +20,7 @@ export class CalculadoraClient {
     this.cliente = new Servicio(`${host}:${port}`, grpc.credentials.createInsecure());
   }
 
-  /** Llama a un método unario del cliente con deadline y errores traducidos. */
+  /** RPC unario con deadline; los fallos salen como CalculadoraError. */
   private llamar<Req>(metodo: string, request: Req): Promise<Resultado> {
     return llamarUnario<Req, Resultado>(this.cliente, metodo, request, this.deadlineMs);
   }
@@ -46,7 +49,7 @@ export class CalculadoraClient {
     return this.llamar('raizCuadrada', { a });
   }
 
-  /** Despacha a la operación indicada. `b` es obligatorio salvo en raizCuadrada. */
+  /** Despacha a la RPC indicada. `b` es obligatorio salvo en raizCuadrada. */
   calcular(operacion: Operacion, a: number, b?: number): Promise<Resultado> {
     if (operacion === 'raizCuadrada') return this.raizCuadrada(a);
     if (b === undefined) {

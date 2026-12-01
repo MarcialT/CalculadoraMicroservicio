@@ -1,3 +1,10 @@
+/**
+ * DTOs de transporte (alineados con proto / wrapper).
+ * Los objetos de negocio con reglas viven en:
+ *   - servicios/calculadora/dominio/Calculo
+ *   - servicios/historial/dominio/RegistroOperacion
+ */
+
 /** Operaciones soportadas por la calculadora. */
 export const OPERACIONES_VALIDAS = ['sumar', 'restar', 'multiplicar', 'dividir', 'potencia', 'raizCuadrada'] as const;
 export type Operacion = (typeof OPERACIONES_VALIDAS)[number];
@@ -5,7 +12,7 @@ export type Operacion = (typeof OPERACIONES_VALIDAS)[number];
 /** Mayor id/límite posible: los ids viajan como int32 y protobufjs trunca en silencio lo que lo excede. */
 export const ID_MAXIMO = 2147483647;
 
-/** Registro persistido en el historial. */
+/** DTO: registro persistido en el historial. */
 export interface Registro {
   id: number;
   operacion: string;
@@ -16,10 +23,10 @@ export interface Registro {
   fecha: string; // ISO 8601
 }
 
-/** Resultado de una operación: es un registro ya guardado en el historial. */
+/** DTO: resultado de una operación (registro ya guardado). */
 export type Resultado = Registro;
 
-/** Datos para crear un registro en el historial. */
+/** DTO: datos para crear un registro en el historial. */
 export interface NuevoRegistro {
   operacion: string;
   a: number;

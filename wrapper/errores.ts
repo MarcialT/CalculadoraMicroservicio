@@ -1,6 +1,6 @@
 import * as grpc from '@grpc/grpc-js';
 
-/** Error legible que expone el wrapper en lugar del error crudo de gRPC. */
+/** Error tipado del wrapper: mensaje legible + código gRPC (INVALID_ARGUMENT, UNAVAILABLE, …). */
 export class CalculadoraError extends Error {
   codigo: string;
   codigoGrpc: number;
@@ -37,7 +37,7 @@ export function aCalculadoraError(err: grpc.ServiceError): CalculadoraError {
   const codigoGrpc = typeof err.code === 'number' ? err.code : grpc.status.UNKNOWN;
   const codigo = nombresEstado[codigoGrpc] ?? 'UNKNOWN';
   let mensaje = err.details || err.message || 'Error desconocido';
-  // Un fallo de conexión crudo de gRPC no es legible para el usuario final.
+  // Mensaje de conexión crudo de gRPC → texto usable por la capa HTTP.
   if (codigoGrpc === grpc.status.UNAVAILABLE && mensaje.startsWith('No connection established')) {
     mensaje = 'No se pudo conectar con el servicio';
   }
